@@ -3,4 +3,17 @@ __pycache__/
 *.so
 *.egg-info/
 
+data/
+outputs/
+*.pth
+*.ckpt
+*.pkl
+*.pkl.bz2
+.ipynb_checkpoints/
 
+.env
+.venv/
+venv/
+
+.vscode/
+.idea/
