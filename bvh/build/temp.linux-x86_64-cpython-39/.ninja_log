@@ -3,3 +3,10 @@
 2	14244	1756179890744304098	/Node09_nvme/chenxiaoxue/chenxx/invRGBL/bvh/build/temp.linux-x86_64-cpython-39/Node09_nvme/chenxiaoxue/chenxx/invRGBL/bvh/src/construct.o	5ba2760b90ddccc6
 1	18037	1756179890740304005	/Node09_nvme/chenxiaoxue/chenxx/invRGBL/bvh/build/temp.linux-x86_64-cpython-39/Node09_nvme/chenxiaoxue/chenxx/invRGBL/bvh/src/bindings.o	d4f863664dbe8390
 2	51545	1756179890744304098	/Node09_nvme/chenxiaoxue/chenxx/invRGBL/bvh/build/temp.linux-x86_64-cpython-39/Node09_nvme/chenxiaoxue/chenxx/invRGBL/bvh/src/bvh.o	d645f90394c8af2
+42	21346	1776605929627769006	/home/wangwy_lab/cse12310948/y3_sem2/project2/3dgs-relighting/bvh/build/temp.linux-x86_64-cpython-39/home/wangwy_lab/cse12310948/y3_sem2/project2/3dgs-relighting/bvh/src/trace.o	cc5ec58895a854bd
+5	22749	1776605929627769006	/home/wangwy_lab/cse12310948/y3_sem2/project2/3dgs-relighting/bvh/build/temp.linux-x86_64-cpython-39/home/wangwy_lab/cse12310948/y3_sem2/project2/3dgs-relighting/bvh/src/bindings.o	2412af274e4322ab
+42	25173	1776605929627769006	/home/wangwy_lab/cse12310948/y3_sem2/project2/3dgs-relighting/bvh/build/temp.linux-x86_64-cpython-39/home/wangwy_lab/cse12310948/y3_sem2/project2/3dgs-relighting/bvh/src/construct.o	ddbb00574b656515
+41	99281	1776605929627769006	/home/wangwy_lab/cse12310948/y3_sem2/project2/3dgs-relighting/bvh/build/temp.linux-x86_64-cpython-39/home/wangwy_lab/cse12310948/y3_sem2/project2/3dgs-relighting/bvh/src/bvh.o	d031c170d9c13898
+1906	39701	1777459089811323487	/home/wangwy_lab/cse12310948/y3_sem2/project2/3dgs-relighting/bvh/build/temp.linux-x86_64-cpython-39/home/wangwy_lab/cse12310948/y3_sem2/project2/3dgs-relighting/bvh/src/trace.o	a95d02297a3f371b
+1905	44929	1777459089811323487	/home/wangwy_lab/cse12310948/y3_sem2/project2/3dgs-relighting/bvh/build/temp.linux-x86_64-cpython-39/home/wangwy_lab/cse12310948/y3_sem2/project2/3dgs-relighting/bvh/src/construct.o	cf4e9a58dbc48e29
+1903	176401	1777459089811323487	/home/wangwy_lab/cse12310948/y3_sem2/project2/3dgs-relighting/bvh/build/temp.linux-x86_64-cpython-39/home/wangwy_lab/cse12310948/y3_sem2/project2/3dgs-relighting/bvh/src/bvh.o	50318dd603a92bde
