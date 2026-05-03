@@ -1,0 +1,15 @@
+Requirement already satisfied: matplotlib in /home/wangwy_lab/cse12310948/miniconda3/envs/InvRGBL/lib/python3.9/site-packages (3.5.3)
+Collecting cachetools
+  Downloading cachetools-6.2.6-py3-none-any.whl.metadata (5.6 kB)
+Requirement already satisfied: cycler>=0.10 in /home/wangwy_lab/cse12310948/miniconda3/envs/InvRGBL/lib/python3.9/site-packages (from matplotlib) (0.12.1)
+Requirement already satisfied: fonttools>=4.22.0 in /home/wangwy_lab/cse12310948/miniconda3/envs/InvRGBL/lib/python3.9/site-packages (from matplotlib) (4.60.2)
+Requirement already satisfied: kiwisolver>=1.0.1 in /home/wangwy_lab/cse12310948/miniconda3/envs/InvRGBL/lib/python3.9/site-packages (from matplotlib) (1.4.7)
+Requirement already satisfied: numpy>=1.17 in /home/wangwy_lab/cse12310948/miniconda3/envs/InvRGBL/lib/python3.9/site-packages (from matplotlib) (1.23.1)
+Requirement already satisfied: packaging>=20.0 in /home/wangwy_lab/cse12310948/miniconda3/envs/InvRGBL/lib/python3.9/site-packages (from matplotlib) (26.0)
+Requirement already satisfied: pillow>=6.2.0 in /home/wangwy_lab/cse12310948/miniconda3/envs/InvRGBL/lib/python3.9/site-packages (from matplotlib) (11.3.0)
+Requirement already satisfied: pyparsing>=2.2.1 in /home/wangwy_lab/cse12310948/miniconda3/envs/InvRGBL/lib/python3.9/site-packages (from matplotlib) (3.3.2)
+Requirement already satisfied: python-dateutil>=2.7 in /home/wangwy_lab/cse12310948/miniconda3/envs/InvRGBL/lib/python3.9/site-packages (from matplotlib) (2.9.0.post0)
+Requirement already satisfied: six>=1.5 in /home/wangwy_lab/cse12310948/miniconda3/envs/InvRGBL/lib/python3.9/site-packages (from python-dateutil>=2.7->matplotlib) (1.17.0)
+Downloading cachetools-6.2.6-py3-none-any.whl (11 kB)
+Installing collected packages: cachetools
+Successfully installed cachetools-6.2.6

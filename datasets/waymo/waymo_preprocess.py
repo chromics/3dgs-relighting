@@ -153,6 +153,12 @@ class WaymoProcessor(object):
                 self.save_calib(frame, file_idx, frame_idx)
             if "lidar" in self.process_keys:
                 self.save_lidar(frame, file_idx, frame_idx)
+            if "intensity" in self.process_keys:
+                self.save_intensity(frame, file_idx, frame_idx)
+            if "normals" in self.process_keys:
+                self.save_normals(frame, file_idx, frame_idx)
+            if "materials" in self.process_keys:
+                self.save_material_prior(frame, file_idx, frame_idx)
             if "pose" in self.process_keys:
                 self.save_pose(frame, file_idx, frame_idx)
             if "dynamic_masks" in self.process_keys:
@@ -545,6 +551,165 @@ class WaymoProcessor(object):
         )
         point_cloud.astype(np.float32).tofile(pc_path)
 
+    def save_intensity(self, frame, file_idx, frame_idx):
+        """Parse and save the LiDAR intensity maps projected to camera images.
+
+        Args:
+            frame (:obj:`Frame`): Open dataset frame proto.
+            file_idx (int): Current file index.
+            frame_idx (int): Current frame index.
+        """
+        (
+            range_images,
+            camera_projections,
+            seg_labels,
+            range_image_top_pose,
+        ) = parse_range_image_and_camera_projection(frame)
+
+        if range_image_top_pose is None:
+            return
+
+        range_images_flow, _, _ = parse_range_image_flow_and_camera_projection(frame)
+        
+        (
+            origins,
+            points,
+            flows,
+            cp_points,
+            intensity,
+            elongation,
+            laser_ids,
+        ) = convert_range_image_to_point_cloud_flow(
+            frame,
+            range_images,
+            range_images_flow,
+            camera_projections,
+            range_image_top_pose,
+            ri_index=0,
+        )
+        points = np.concatenate(points, axis=0)
+        intensity = np.concatenate(intensity, axis=0)
+
+        (
+            origins_1,
+            points_1,
+            flows_1,
+            cp_points_1,
+            intensity_1,
+            elongation_1,
+            laser_ids_1,
+        ) = convert_range_image_to_point_cloud_flow(
+            frame,
+            range_images,
+            range_images_flow,
+            camera_projections,
+            range_image_top_pose,
+            ri_index=1,
+        )
+        points_1 = np.concatenate(points_1, axis=0)
+        intensity_1 = np.concatenate(intensity_1, axis=0)
+
+        points = np.concatenate([points, points_1], axis=0)
+        intensity = np.concatenate([intensity, intensity_1], axis=0)
+
+        for cam_id in range(5):
+            calib = frame.context.camera_calibrations[cam_id]
+            projected = project_vehicle_to_image(frame.pose, calib, points)
+            u = projected[:, 0].astype(int)
+            v = projected[:, 1].astype(int)
+            ok = projected[:, 2]
+
+            height, width = calib.height, calib.width
+            intensity_map = np.zeros((height, width), dtype=np.float32)
+
+            valid = ok == 1
+            u_valid = np.clip(u[valid], 0, width - 1)
+            v_valid = np.clip(v[valid], 0, height - 1)
+            intensity_valid = intensity[valid]
+
+            intensity_map[v_valid, u_valid] = intensity_valid
+
+            intensity_path = f"{self.save_dir}/{str(file_idx).zfill(3)}/intensity/{str(frame_idx).zfill(3)}_{cam_id}.npy"
+            intensity_map = intensity_map / intensity_map.max() if intensity_map.max() > 0 else intensity_map
+            np.save(intensity_path, intensity_map[..., None])
+
+    def save_normals(self, frame, file_idx, frame_idx):
+        """
+        Aligned with InvRGB+L Eq 5: Saving LiDAR Geometric Normals 
+        and preparing for GeoWizard Diffusion Priors.
+        """
+        from waymo_open_dataset.utils import range_image_utils
+        
+        # --- A. PROJECTED LiDAR NORMALS (Geometric Supervision) ---
+        (range_images, _, _, range_image_top_pose) = parse_range_image_and_camera_projection(frame)
+        c = next(c for c in frame.context.laser_calibrations if c.name == dataset_pb2.LaserName.TOP)
+        ri = range_images[c.name][0]
+        ri_tensor = tf.reshape(tf.convert_to_tensor(ri.data), ri.shape.dims)
+        range_data = ri_tensor[..., 0]
+
+        # Standard Waymo geometric extraction
+        extrinsic = np.reshape(np.array(c.extrinsic.transform), [4, 4])
+        inclinations = tf.constant(c.beam_inclinations) if len(c.beam_inclinations) > 0 else \
+            range_image_utils.compute_inclination(tf.constant([c.beam_inclination_min, c.beam_inclination_max]), 
+                                                height=ri.shape.dims[0])
+        
+        points_sensor = range_image_utils.extract_point_cloud_from_range_image(
+            tf.expand_dims(range_data, axis=0), tf.expand_dims(extrinsic, axis=0),
+            tf.expand_dims(tf.reverse(inclinations, axis=[-1]), axis=0))
+        points_sensor = tf.squeeze(points_sensor, axis=0)
+
+        # Calculate Surface Normals
+        dx = points_sensor[:, 1:, :] - points_sensor[:, :-1, :]
+        dy = points_sensor[1:, :, :] - points_sensor[:-1, :, :]
+        normals_lidar = tf.linalg.cross(tf.pad(dx, [[0,0],[0,1],[0,0]]), tf.pad(dy, [[0,1],[0,0],[0,0]]))
+        mag = tf.norm(normals_lidar, axis=-1, keepdims=True)
+        normals_lidar = tf.where(mag > 1e-3, normals_lidar / mag, tf.zeros_like(normals_lidar))
+
+        # Save LiDAR Normal Map (Used as Geometric GT)
+        lidar_n_path = f"{self.save_dir}/{str(file_idx).zfill(3)}/normals/{str(frame_idx).zfill(3)}_lidar_n.npy"
+        np.save(lidar_n_path, normals_lidar.numpy())
+
+        # --- B. GEOWIZARD PRIOR HOOK ---
+        # Note: In research pipelines, GeoWizard is usually run in a second pass 
+        # using the images saved in save_image(). 
+        # If you have the model loaded, you would call: 
+        # normal_prior = geowizard_model(image)
+        # np.save(f".../normals/{frame_idx}_prior_n.npy", normal_prior)
+    
+    def save_material_prior(self, frame, file_idx, frame_idx):
+        """
+        Aligned with InvRGB+L Sec 4.3: Extracting LiDAR Albedo (B_lidar)
+        to be used alongside RGB-X Material Priors.
+        """
+        # 1. Generate the Sparsity Mask (M_lidar) from Equation 4
+        # This mask tells the model where LiDAR data exists to enforce consistency
+        for cam_id in range(5):
+            # Load the intensity we calculated (which should be distance-normalized)
+            intensity_path = f"{self.save_dir}/{str(file_idx).zfill(3)}/intensity/{str(frame_idx).zfill(3)}_{cam_id}.npy"
+            
+            if os.path.exists(intensity_path):
+                b_lidar = np.load(intensity_path) # This is our LiDAR Albedo
+                
+                # Sparsity Mask M_lidar (1 where data exists, 0 where sparse)
+                m_lidar = (b_lidar > 0).astype(np.uint8) * 255
+                
+                # Save M_lidar
+                mask_path = os.path.join(self.save_dir, str(file_idx).zfill(3), 
+                                         "material_priors", f"mask_{str(frame_idx).zfill(3)}_{cam_id}.png")
+                Image.fromarray(m_lidar.squeeze()).save(mask_path)
+                
+                # Save B_lidar (as a .npy for higher precision in Material Consistency Loss)
+                albedo_path = os.path.join(self.save_dir, str(file_idx).zfill(3), 
+                                           "material_priors", f"albedo_lidar_{str(frame_idx).zfill(3)}_{cam_id}.npy")
+                np.save(albedo_path, b_lidar)
+
+        # --- RGB-X PRIOR HOOK ---
+        # Similar to GeoWizard, RGB-X is run on the .jpg images to produce 
+        # the pseudo-labels for Albedo (B_rgb) and Roughness (R).
+        # These are usually saved as:
+        # f".../material_priors/pseudo_albedo_{frame_idx}.png"
+        # f".../material_priors/pseudo_roughness_{frame_idx}.png"
+
     def save_pose(self, frame, file_idx, frame_idx):
         """Parse and save the pose data.
 
@@ -776,6 +941,12 @@ class WaymoProcessor(object):
                 os.makedirs(f"{self.save_dir}/{str(i).zfill(3)}/ego_pose", exist_ok=True)
             if "lidar" in self.process_keys:
                 os.makedirs(f"{self.save_dir}/{str(i).zfill(3)}/lidar", exist_ok=True)
+            if "intensity" in self.process_keys:
+                os.makedirs(f"{self.save_dir}/{str(i).zfill(3)}/intensity", exist_ok=True)
+            if "normals" in self.process_keys:
+                os.makedirs(f"{self.save_dir}/{str(i).zfill(3)}/normals", exist_ok=True)
+            if "materials" in self.process_keys:
+                os.makedirs(f"{self.save_dir}/{str(i).zfill(3)}/material_priors", exist_ok=True)
             if "dynamic_masks" in self.process_keys:
                 os.makedirs(f"{self.save_dir}/{str(i).zfill(3)}/dynamic_masks", exist_ok=True)
             if "objects" in self.process_keys:
