@@ -17,3 +17,6 @@ venv/
 
 .vscode/
 .idea/
+
+GeoWizard/
+rgbx/
