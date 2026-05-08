@@ -21,7 +21,7 @@ from pytorch_msssim import SSIM
 from torchmetrics.image import PeakSignalNoiseRatio
 from torchmetrics.image.lpip import LearnedPerceptualImagePatchSimilarity
 
-from .pbr import rendering_equation, rendering_equation_lidar
+from .pbr import rendering_equation, rendering_equation_lidar, compute_pseudo_normals_from_depth, edge_aware_normal_tv_loss
 from models.gaussians.basics import *
 from utils.graphics_utils import sample_incident_rays
 from datasets.base.pixel_source import get_rays
@@ -827,6 +827,53 @@ class BasicTrainer(nn.Module):
                 decay_weight = 1
             depth_loss = self.get_loss_weight("depth") * depth_loss * decay_weight
             loss_dict["depth_loss"] = depth_loss
+
+        # -------------------------------------------------
+        # Pseudo-normal supervision from rendered depth (GI-GS Sec 4.1)
+        # Best applied in Stage 1 while geometry is still trainable
+        # -------------------------------------------------
+        if self.step < self.freeze_step and "rendered_normal" in outputs and "depth" in outputs:
+            # validity mask: visible Gaussians only
+            alpha_mask = (outputs["opacity"].squeeze() * valid_loss_mask).detach()
+
+            # intrinsics from camera info (3,3)
+            K = cam_infos["intrinsics"]
+            if K.dim() == 3:
+                K = K[0]
+
+            # Derive normals from depth map (no grad — supervision target only)
+            with torch.no_grad():
+                pseudo_normals = compute_pseudo_normals_from_depth(
+                    outputs["depth"].squeeze(),   # (H, W)
+                    K,                            # (3,3)
+                    mask=alpha_mask               # (H, W)
+                )
+
+            rendered_normal = outputs["rendered_normal"] * alpha_mask[..., None]
+
+            # L1 alignment: rendered normals should match geometry
+            loss_pseudo_normal = (torch.abs(rendered_normal - pseudo_normals) * alpha_mask[..., None]).mean()
+
+            # Edge-aware smoothness (preserve edges where RGB changes)
+            gt_rgb = image_infos["pixels"] * valid_loss_mask[..., None]
+            loss_normal_tv = edge_aware_normal_tv_loss(rendered_normal, gt_rgb)
+
+            # GI-GS uses lambda_tv = 5.0 for normals
+            lambda_tv_normal = 5.0
+            loss_dict["pseudo_normal_loss"] = self.get_loss_weight("pseudo_normal", 1.0) * loss_pseudo_normal
+            loss_dict["normal_tv_loss"] = self.get_loss_weight("normal_tv", 1.0) * lambda_tv_normal * loss_normal_tv
+
+            # After computing pseudo_normals
+            cos_sim = F.cosine_similarity(rendered_normal, pseudo_normals, dim=-1)
+            valid = alpha_mask > 0
+            loss_dict["depth_normal_cosine"] = cos_sim[valid].mean() if valid.any() else torch.tensor(0.0, device=cos_sim.device)
+
+            # Variance of normals on road/sky-masked regions
+            flat_region = alpha_mask & (image_infos.get("sky_masks", 0) == 0)
+            if flat_region.any():
+                loss_dict["normal_variance"] = rendered_normal[flat_region].var(dim=0).mean()
+            else:
+                loss_dict["normal_variance"] = torch.tensor(0.0, device=rendered_normal.device)
 
         # diffusion priors and smoothness (both stages)
         if "roughness_images" in image_infos:

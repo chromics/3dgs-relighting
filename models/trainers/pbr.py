@@ -149,3 +149,82 @@ def cpu_deep_copy_tuple(input_tuple):
     copied_tensors = [item.cpu().clone() if isinstance(item, torch.Tensor) else item for item in input_tuple]
     return tuple(copied_tensors)
 
+def compute_pseudo_normals_from_depth(depth, intrinsics, mask=None):
+    """
+    Derive pseudo normals from rendered depth (GI-GS Sec 4.1 / Appendix B).
+    depth: (H, W) camera-space Z
+    intrinsics: (3,3) tensor or dict with ['fx','fy','cx','cy']
+    mask: (H, W) optional validity mask
+    """
+    device = depth.device
+    dtype  = depth.dtype
+    if depth.dim() == 3:
+        depth = depth.squeeze(-1)
+    H, W = depth.shape
+
+    if isinstance(intrinsics, dict):
+        fx, fy = intrinsics['fx'], intrinsics['fy']
+        cx, cy = intrinsics['cx'], intrinsics['cy']
+    else:
+        if intrinsics.dim() == 3:
+            intrinsics = intrinsics[0]
+        fx, fy = intrinsics[0,0], intrinsics[1,1]
+        cx, cy = intrinsics[0,2], intrinsics[1,2]
+
+    u = torch.arange(W, device=device, dtype=dtype)
+    v = torch.arange(H, device=device, dtype=dtype)
+    uu, vv = torch.meshgrid(u, v, indexing='xy')
+
+    z = depth
+    x = (uu - cx) * z / fx
+    y = (vv - cy) * z / fy
+    pts = torch.stack([x, y, z], dim=-1)
+
+    pts_pad = F.pad(pts.permute(2,0,1), (1,1,1,1), mode='replicate').permute(1,2,0)
+
+    p_c = pts_pad[1:-1, 1:-1]
+    p_u = pts_pad[0:-2, 1:-1]
+    p_d = pts_pad[2:  , 1:-1]
+    p_l = pts_pad[1:-1, 0:-2]
+    p_r = pts_pad[1:-1, 2:  ]
+
+    dx = (p_r - p_l) / 2.0
+    dy = (p_d - p_u) / 2.0
+
+    normal = torch.cross(dx, dy, dim=-1)
+    normal = F.normalize(normal, dim=-1)
+
+    # face camera (positive Z in camera space)
+    normal = torch.where(normal[..., 2:3] < 0, -normal, normal)
+
+    if mask is not None:
+        normal = normal * mask[1:-1, 1:-1, None]
+
+    # pad back to original size so shapes match rendered_normal
+    normal = F.pad(normal.permute(2,0,1), (1,1,1,1), mode='replicate').permute(1,2,0)
+    return normal
+
+
+def edge_aware_normal_tv_loss(normals, reference_image):
+    """
+    Edge-aware TV loss for normal maps (GI-GS / GS-IR).
+    Smooths normals where RGB is flat; preserves edges at RGB boundaries.
+    """
+    # ensure same spatial size
+    if reference_image.shape[-1] == 3:
+        ref = reference_image
+    else:
+        ref = reference_image.permute(1,2,0) if reference_image.dim() == 3 else reference_image
+
+    img_diff_h = torch.abs(ref[1:, :] - ref[:-1, :]).sum(dim=-1, keepdim=True)
+    img_diff_w = torch.abs(ref[:, 1:] - ref[:, :-1]).sum(dim=-1, keepdim=True)
+
+    weight_h = torch.exp(-img_diff_h)
+    weight_w = torch.exp(-img_diff_w)
+
+    normal_diff_h = (normals[1:, :] - normals[:-1, :]) ** 2
+    normal_diff_w = (normals[:, 1:] - normals[:, :-1]) ** 2
+
+    loss_h = (weight_h * normal_diff_h.sum(dim=-1, keepdim=True)).mean()
+    loss_w = (weight_w * normal_diff_w.sum(dim=-1, keepdim=True)).mean()
+    return loss_h + loss_w
