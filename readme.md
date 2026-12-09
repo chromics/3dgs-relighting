@@ -112,3 +112,46 @@ We gratefully thank the authors for sharing their excellent codebase.
   year={2025}
 }
 ```
+
+
+---
+
+## Innovation Project II — Relightable 3D Gaussian Splatting
+
+We used [InvRGB+L](https://github.com/cxx226/InvRGBL) to reconstruct and relight driving scenes from Waymo data. Our geometry experiments asked whether normals computed from the renderer's own depth could help keep learned Gaussian normals consistent with the reconstructed surface. We adapted the depth-normal objective from [GI-GS](https://arxiv.org/html/2410.02619) and kept the existing GeoWizard prior active.
+
+### Repository and experiment records
+
+The university checkout is on `A100-server1` at `~/y3_sem2/project2/3dgs-relighting`. On December 9, 2026, the two live [GitHub fork](https://github.com/chromics/3dgs-relighting) branches matched the server's committed branch tips. GitHub `main` and server `main` were at `fe33bf5`, which merged the initial pseudo-normal prototype. The server had `experiments/pseudo-normal` checked out at `5b75e2a`, the same commit as that GitHub branch.
+
+The server's working tree also had uncommitted changes in `configs/invrgbl.yaml`, `models/trainers/base.py`, and `models/trainers/pbr.py`. The later fixes and experiment evidence survive in those edits, `train.log`, and the untracked `work_dirs/` tree. Preserve the Git history, working-tree diff, and the run directories before server access ends. For a compact archive, prioritize each run's `config.yaml`, `configs_bk/`, `backup/`, `logs/`, `metrics.json`, `metrics/`, and representative normal, depth, and RGB renders. Keep final checkpoints and videos if you need to inspect or rerender the results. Experiment 2 reused its run directory, so preserve both timestamped logs and evaluation files.
+
+### What we tried
+
+The geometry-stage trainer unprojects rendered depth with the camera intrinsics, computes local surface normals from the cross product of horizontal and vertical tangents, and uses those normals as a detached target. We added an opacity-weighted L1 alignment term and RGB edge-aware total variation (TV). The latter smooths neighboring normals more strongly where pixel colors are similar. The experiments used Waymo scene 023, one camera, a 30,000-step training budget, and a 15,000-step geometry cutoff.
+
+| Run | Change | Cosine near 15k | Full-set PSNR / SSIM / LPIPS |
+|---|---|---:|---:|
+| PBR reference | Existing pipeline without the pseudo-normal objective | — | 27.787 / 0.9524 / 0.1101 |
+| Experiment 1 | Camera-space target with positive Z and TV coefficient 5 | −0.748 | 27.233 / 0.9217 / 0.1969 |
+| Experiment 2, May 9 | First completed run under this name. Exact source snapshot unavailable. | −0.765 | 27.181 / 0.9175 / 0.2164 |
+| Experiment 2, May 12 | Rotated targets into world space. Kept positive Z and TV coefficient 5. | −0.723 | 27.115 / 0.9177 / 0.2128 |
+| Experiment 3 | Kept the world-space rotation, flipped the target to nonpositive camera Z, and reduced the effective TV coefficient to 0.5. | −0.740 | 27.098 / 0.9145 / 0.2178 |
+
+Experiment 3 reached 30,000 steps and produced a final checkpoint, full-set evaluation, and novel-view video. Normal alignment stayed negative after the frame and sign corrections. All pseudo-normal runs scored below the reference on the reported full-set image metrics. The reference and Experiment 1 also differed in LiDAR initialization and the dynamic-region loss schedule, which limits the comparison. The cosine printed at step 30,000 is a retained geometry-stage statistic.
+
+We also had a checkpoint-based nighttime mode in `tools/relight.py` that dims the learned sky and changes the sun direction. The archived runs do not establish spotlight results or whether a local-light implementation made it into the final demonstration.
+
+### Problems we encountered
+
+- The committed prototype applied a cropped mask to a full-resolution normal map, then added a redundant border pad. It also used float opacity in a Boolean operation. The completed experiment snapshots contain fixes for both issues.
+- The first implementation compared camera-space pseudo normals with world-space rendered normals. The later snapshots applied camera-to-world rotation and then changed the sign convention. Experiment 3 changed sign and TV together, so its result cannot isolate either effect.
+- The trainer added signed cosine and normal variance to the dictionary summed for backpropagation. This can reward anti-alignment and low variance. Its contribution to the observed behavior remains unmeasured.
+- The depth target mask uses opacity and pixel validity. It can still admit invalid depth neighbors or span depth discontinuities. The logged normal variance also includes all visible non-sky regions, so it is a coarse diagnostic for collapse.
+
+### Next investigations
+
+1. Move signed cosine and normal variance into logging and check that neither contributes gradients. Run a short matched comparison with and without pseudo-normal supervision.
+2. Validate the depth, rotation, and sign conventions on a fronto-parallel plane and a tilted plane at several camera poses. Compare with the pose actually passed into the renderer, including any pose refinement.
+3. Filter invalid depth and reject neighborhoods that cross depth discontinuities. Visualize both normal maps and their disagreement before training and near the geometry cutoff.
+4. Match initialization, seed, scene, and training schedule across runs. Change rotation/sign, TV weight, and GeoWizard supervision one at a time. Evaluate normals and relighting alongside RGB metrics, then repeat on additional scenes.
